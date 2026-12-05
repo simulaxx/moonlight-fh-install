@@ -1,0 +1,566 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="assets/icon.png">
+<link rel="apple-touch-icon" href="assets/icon.png">
+<title>Moonlight FH</title>
+<!--
+  Страница установщика. Её раздаёт сам установщик на loopback iPhone (web.py),
+  а показывает встроенный браузер a-Shell. Страница опрашивает api/state, шлёт
+  нажатия в api/action и читает api/log. Всё, что приходит от установщика,
+  ставится как текст и никогда не разбирается как разметка.
+-->
+<style>
+:root {
+  --bg: #f2f2f7; --card: #fff; --text: #000; --soft: rgba(60,60,67,.6); --line: rgba(60,60,67,.18);
+  --accent: #007aff; --good: #34c759; --bad: #ff3b30; --warn: #ff9500; --fill: rgba(120,120,128,.12);
+  --sheet: #fff; --shade: rgba(0,0,0,.35);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #000; --card: #1c1c1e; --text: #fff; --soft: rgba(235,235,245,.6); --line: rgba(84,84,88,.6);
+    --accent: #0a84ff; --good: #30d158; --bad: #ff453a; --warn: #ff9f0a; --fill: rgba(120,120,128,.24);
+    --sheet: #1c1c1e; --shade: rgba(0,0,0,.6);
+  }
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; background: var(--bg); color: var(--text); }
+body { font: 17px/1.35 -apple-system, "SF Pro Text", system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+       padding: calc(env(safe-area-inset-top) + 12px) 16px calc(env(safe-area-inset-bottom) + 28px); }
+main { max-width: 520px; margin: 0 auto; }
+.top { display: flex; justify-content: flex-end; height: 32px; }
+.icon-btn { border: 0; background: var(--fill); color: var(--accent); width: 32px; height: 32px; border-radius: 16px;
+            font-size: 18px; line-height: 32px; padding: 0; }
+.hero { text-align: center; padding: 4px 0 18px; }
+.hero img { width: 104px; height: 104px; border-radius: 23px; box-shadow: 0 6px 20px rgba(0,0,0,.18); display: block; margin: 0 auto 14px; }
+.hero h1 { font-size: 28px; font-weight: 700; margin: 0; letter-spacing: .2px; }
+.hero .sub { color: var(--soft); font-size: 15px; margin-top: 4px; }
+.card { background: var(--card); border-radius: 14px; padding: 14px 16px; margin: 0 0 14px; }
+.card h2 { font-size: 13px; font-weight: 400; color: var(--soft); text-transform: uppercase; margin: 0 0 8px; letter-spacing: .3px; }
+.section-title { font-size: 13px; color: var(--soft); text-transform: uppercase; margin: 22px 16px 6px; letter-spacing: .3px; }
+.row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: .5px solid var(--line); }
+.row:first-child { border-top: 0; padding-top: 2px; }
+.row:last-child { padding-bottom: 2px; }
+.row .grow { flex: 1; min-width: 0; }
+.row .hint { color: var(--soft); font-size: 14px; margin-top: 2px; }
+.num { width: 26px; height: 26px; border-radius: 13px; background: var(--fill); color: var(--soft); font-size: 14px;
+       font-weight: 600; display: flex; align-items: center; justify-content: center; flex: none; }
+.num.done { background: var(--good); color: #fff; }
+.num.failed { background: var(--bad); color: #fff; }
+.num.active, .num.waiting { background: var(--accent); color: #fff; }
+.spin { width: 14px; height: 14px; border: 2px solid rgba(255,255,255,.45); border-top-color: #fff; border-radius: 50%;
+        animation: spin .8s linear infinite; }
+.spin.dark { border-color: var(--fill); border-top-color: var(--soft); }
+@keyframes spin { to { transform: rotate(360deg); } }
+.bar { height: 6px; background: var(--fill); border-radius: 3px; overflow: hidden; margin-top: 8px; }
+.bar > i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .3s; }
+.bar.good > i { background: var(--good); } .bar.warn > i { background: var(--warn); } .bar.bad > i { background: var(--bad); }
+.btn { display: block; width: 100%; border: 0; border-radius: 14px; padding: 16px; font: 600 17px -apple-system, system-ui, sans-serif;
+       background: var(--accent); color: #fff; margin: 0 0 10px; }
+.btn:active { opacity: .7; }
+.btn[disabled] { opacity: .45; }
+.btn.plain { background: var(--fill); color: var(--accent); }
+.btn.danger { background: var(--fill); color: var(--bad); }
+.btn.link { background: none; color: var(--accent); font-weight: 400; padding: 10px; }
+.days { display: flex; align-items: baseline; gap: 8px; }
+.days b { font-size: 34px; font-weight: 700; }
+.days span { color: var(--soft); }
+.dot { width: 9px; height: 9px; border-radius: 5px; background: var(--fill); flex: none; }
+.dot.on { background: var(--good); } .dot.off { background: var(--warn); }
+.status { color: var(--soft); font-size: 14px; margin-top: 3px; }
+.error { color: var(--bad); font-size: 15px; }
+.done-mark { width: 64px; height: 64px; border-radius: 32px; background: var(--good); color: #fff; font-size: 34px;
+             display: flex; align-items: center; justify-content: center; margin: 4px auto 10px; }
+.center { text-align: center; }
+ol.steps { margin: 6px 0 0; padding-left: 22px; } ol.steps li { margin: 6px 0; }
+ul.notes { margin: 8px 0 0; padding-left: 18px; color: var(--soft); font-size: 14px; } ul.notes li { margin: 4px 0; }
+code { font: 15px ui-monospace, Menlo, monospace; background: var(--fill); padding: 2px 6px; border-radius: 6px; }
+.foot { color: var(--soft); font-size: 12px; text-align: center; margin-top: 24px; line-height: 1.5; }
+/* Нижний лист с вопросом */
+#shade { position: fixed; inset: 0; background: var(--shade); opacity: 0; pointer-events: none; transition: opacity .25s; z-index: 5; }
+#shade.show { opacity: 1; pointer-events: auto; }
+#sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; background: var(--sheet); border-radius: 16px 16px 0 0;
+         padding: 22px 20px calc(env(safe-area-inset-bottom) + 18px); max-height: 92vh; overflow: auto;
+         transform: translateY(105%); transition: transform .3s cubic-bezier(.2,.8,.2,1); }
+#sheet.show { transform: none; }
+#sheet h3 { font-size: 22px; margin: 0 0 8px; }
+#sheet p { margin: 0 0 12px; color: var(--soft); font-size: 15px; }
+.field { width: 100%; font: 17px -apple-system, system-ui, sans-serif; padding: 13px 14px; border-radius: 12px;
+         border: 0; background: var(--fill); color: var(--text); margin: 0 0 10px; outline: none; }
+.bigcode { font: 700 54px ui-monospace, Menlo, monospace; letter-spacing: 6px; text-align: center; margin: 8px 0 12px; }
+.otp { font: 600 30px ui-monospace, Menlo, monospace; letter-spacing: 12px; text-align: center; }
+#toast { position: fixed; left: 16px; right: 16px; bottom: calc(env(safe-area-inset-bottom) + 18px); z-index: 7;
+         background: rgba(40,40,42,.94); color: #fff; padding: 12px 16px; border-radius: 14px; font-size: 15px;
+         opacity: 0; transform: translateY(10px); transition: all .25s; pointer-events: none; }
+#toast.show { opacity: 1; transform: none; }
+pre.log { white-space: pre-wrap; font: 11px ui-monospace, Menlo, monospace; max-height: 50vh; overflow: auto; background: var(--fill);
+          padding: 10px; border-radius: 10px; }
+/* Источник картинки в картинке: рисуется, но его не видно */
+#pipwrap { position: fixed; right: 0; bottom: 0; width: 2px; height: 2px; overflow: hidden; opacity: .02; pointer-events: none; }
+#pipwrap canvas, #pipwrap video { width: 2px; height: 2px; }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<div id="shade"></div>
+<div id="sheet" role="dialog" aria-modal="true"></div>
+<div id="toast" role="status"></div>
+<div id="pipwrap" aria-hidden="true"><canvas id="pipcv" width="640" height="352"></canvas><video id="pipvid" muted playsinline webkit-playsinline autopictureinpicture></video></div>
+<script>
+(() => {
+'use strict';
+
+// ------------------------------------------------------------ разметка
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === null || v === undefined || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'class') el.className = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  add(el, kids);
+  return el;
+}
+function add(el, kids) {
+  for (const k of kids.flat(Infinity)) {
+    if (k === null || k === undefined || k === false || k === '') continue;
+    el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  }
+}
+const btn = (label, onclick, cls = '', disabled = false) => h('button', {class: 'btn ' + cls, onclick, disabled}, label);
+const steps = list => list && list.length ? h('ol', {class: 'steps'}, list.map(s => h('li', null, s))) : null;
+const notes = list => list && list.length ? h('ul', {class: 'notes'}, list.map(s => h('li', null, s))) : null;
+function bar(pct, tone = '') { return h('div', {class: 'bar ' + tone}, h('i', {style: 'width:' + Math.max(0, Math.min(100, pct)) + '%'})); }
+
+function plural(n, one, few, many) {
+  const a = n % 10, b = n % 100;
+  if (a === 1 && b !== 11) return one;
+  if (a >= 2 && a <= 4 && (b < 10 || b >= 20)) return few;
+  return many;
+}
+const dayWord = n => plural(n, 'день', 'дня', 'дней');
+
+// ------------------------------------------------------------ состояние
+
+let S = null, lost = 0, quit = false;
+const ui = {settings: false, log: null, hideDone: false};
+const APP = () => (S && S.app_name) || 'a-Shell';
+const CMD = () => (S && S.command) || 'fh';
+const busy = () => !!(S && (S.run.running || (S.task && S.task.running)));
+const isCancel = e => /(отменено|отменён|отменена)\.$/i.test(e || '');
+
+let pollTimer = 0, acting = 0, actions = 0;
+async function poll() {
+  clearTimeout(pollTimer);
+  if (quit) return render();
+  const since = actions, calm = acting === 0;
+  try {
+    const r = await fetch('api/state', {cache: 'no-store'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const next = await r.json();
+    lost = 0;
+    if (S && next.boot !== S.boot) { location.reload(); return; }
+    if (calm && since === actions) { track(S, next); S = next; }
+  } catch (e) { lost++; }
+  render();
+  pipFollow();
+  const quick = S && (busy() || S.question || S.pairing || S.checking);
+  pollTimer = setTimeout(poll, pipWanted ? 600 : document.hidden ? 5000 : quick ? 600 : 1500);
+}
+function pollSoon() { clearTimeout(pollTimer); pollTimer = setTimeout(poll, 80); }
+
+async function act(action, args, quiet) {
+  actions++; acting++;
+  try {
+    const r = await fetch('api/action', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                                         body: JSON.stringify(Object.assign({action}, args || {}))});
+    const j = await r.json();
+    if (j && j.ok === false && j.message && !quiet) toast(j.message);
+    return j || {};
+  } catch (e) {
+    if (!quiet) toast('Установщик не отвечает.');
+    return {ok: false};
+  } finally { acting--; pollSoon(); }
+}
+const answer = (id, value) => act('answer', {id, value});
+
+function track(old, next) {
+  if (!old) return;
+  if (next.run.running) ui.hideDone = false;
+  const t = old.task, n = next.task;
+  if (t && t.running && n && !n.running) toast(n.error || n.result);
+}
+
+let toastTimer = 0;
+function toast(text) {
+  if (!text) return;
+  const el = document.getElementById('toast');
+  el.textContent = text; el.classList.add('show');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('show'), 4200);
+}
+
+setInterval(() => { if (!document.hidden) fetch('api/use', {method: 'POST'}).catch(() => {}); }, 45000);
+const hidden = () => { try { navigator.sendBeacon('api/hidden'); } catch (e) { /* без beacon */ } };
+document.addEventListener('visibilitychange', () => { if (document.hidden) hidden(); else pollSoon(); });
+window.addEventListener('pagehide', hidden);
+
+// ------------------------------------------------------------ картинка в картинке
+// iOS останавливает a-Shell в фоне, если он ничего не играет. Пока игрок в
+// Настройках вводит код сопряжения, a-Shell держит живым картинка в картинке
+// с canvas: в ней же виден код. Браузер a-Shell играет видео только в полный
+// экран, поэтому сначала просим картинку в картинке на паузе, потом play(),
+// и всё это только внутри нажатия (так делает BariStore, проверено на устройстве).
+const pipCv = document.getElementById('pipcv'), pipCtx = pipCv.getContext('2d'), pipVid = document.getElementById('pipvid');
+let pipWanted = '', pipSince = 0, pipShown = false, pipSeen = false;
+pipVid.srcObject = pipCv.captureStream(8);
+const pipIcon = new Image();
+pipIcon.src = 'assets/icon.png';
+const PIP_FONT = '-apple-system, "SF Pro Display", system-ui, sans-serif';
+
+function pipFace() {
+  const L = (text, px, colour = '#fff', weight = 700) => [text, px, colour, weight];
+  const status = S ? (S.run.running ? S.run.status : (S.task && S.task.status) || '') : '';
+  const code = S && S.pairing && S.pairing.code;
+  if (code) return [L('Код сопряжения', 28, 'rgba(255,255,255,.75)', 600), L(code.slice(0, 3) + ' ' + code.slice(3), 112)];
+  if (status.startsWith('Неверный код')) return [L('Неверный код', 56, '#ff8a8e'), L('Нажмите на Moonlight FH ещё раз.', 26, '#fff', 500)];
+  if (S && !S.pairing) {
+    return S.device.paired ? [L('✓ Сопряжено', 70, '#4cd964'), L('Вернитесь в ' + APP() + '.', 26, 'rgba(255,255,255,.75)', 500)]
+                           : [L('Не сопряжено', 56, '#ff8a8e'), L('Подробности в ' + APP() + '.', 26, 'rgba(255,255,255,.75)', 500)];
+  }
+  return [L('Настройки › Конфиденциальность', 26, '#fff', 600), L('› Режим разработчика', 26, '#fff', 600),
+          L('Нажмите на Moonlight FH', 32)];
+}
+function pipWrap(text, width, max) {
+  const out = [];
+  let line = '';
+  for (const word of String(text).split(/\s+/)) {
+    const next = line ? line + ' ' + word : word;
+    if (pipCtx.measureText(next).width <= width || !line) line = next;
+    else { out.push(line); line = word; }
+  }
+  if (line) out.push(line);
+  if (out.length > max) { out.length = max; out[max - 1] += ' …'; }
+  return out;
+}
+function pipDraw() {
+  const lines = pipFace(), c = pipCtx, W = pipCv.width, H = pipCv.height;
+  c.fillStyle = '#1c1c1e'; c.fillRect(0, 0, W, H);
+  if (pipIcon.complete && pipIcon.naturalWidth) c.drawImage(pipIcon, 24, 20, 44, 44);
+  c.fillStyle = '#fff'; c.textAlign = 'left'; c.textBaseline = 'middle';
+  c.font = `700 28px ${PIP_FONT}`; c.fillText('Moonlight FH', 80, 43);
+  c.textAlign = 'center';
+  const rows = [];
+  for (const [text, px, colour, weight] of lines) {
+    const font = `${weight} ${px}px ${PIP_FONT}`;
+    c.font = font;
+    for (const r of pipWrap(text, W - 64, px > 60 ? 1 : 2)) rows.push([r, px, colour, font]);
+  }
+  const top = 76;
+  let y = top + (H - top - 20 - rows.reduce((sum, [, px]) => sum + px * 1.25, 0)) / 2;
+  for (const [r, px, colour, font] of rows) { c.font = font; c.fillStyle = colour; c.fillText(r, W / 2, y + px * .62); y += px * 1.25; }
+  // Каждый кадр чуть другой, иначе поток встаёт.
+  c.fillStyle = (Date.now() / 500 | 0) % 2 ? '#1c1c1e' : '#1c1c1f'; c.fillRect(W - 1, H - 1, 1, 1);
+}
+let pipTick = 0;
+setInterval(() => { if (pipWanted || ++pipTick % 4 === 0) pipDraw(); }, 250);
+function toPip() {
+  try {
+    if (pipVid.webkitSupportsPresentationMode && pipVid.webkitSupportsPresentationMode('picture-in-picture')) pipVid.webkitSetPresentationMode('picture-in-picture');
+    else if (pipVid.requestPictureInPicture) pipVid.requestPictureInPicture().catch(() => {});
+  } catch (e) { /* картинки в картинке нет */ }
+}
+function startPip() {
+  pipWanted = 'pair'; pipSince = Date.now(); pipSeen = false;
+  pipDraw(); toPip(); pipVid.play().catch(() => {});
+}
+function stopPip() {
+  if (!pipWanted) return;
+  pipWanted = '';
+  pipVid.pause();
+  try {
+    if (inPip()) {
+      if (pipVid.webkitPresentationMode === 'picture-in-picture') pipVid.webkitSetPresentationMode('inline');
+      else if (document.exitPictureInPicture) document.exitPictureInPicture().catch(() => {});
+    }
+  } catch (e) { /* уже закрыта */ }
+}
+function inPip() { return pipShown || pipVid.webkitPresentationMode === 'picture-in-picture' || document.pictureInPictureElement === pipVid; }
+pipVid.addEventListener('enterpictureinpicture', () => { pipShown = pipSeen = true; render(); });
+pipVid.addEventListener('leavepictureinpicture', () => { pipShown = false; render(); });
+pipVid.addEventListener('webkitpresentationmodechanged', () => {
+  const mode = pipVid.webkitPresentationMode;
+  pipShown = mode === 'picture-in-picture';
+  if (pipShown) pipSeen = true;
+  if (mode === 'fullscreen') { if (pipWanted) toPip(); else pipVid.webkitSetPresentationMode('inline'); }
+  render();
+});
+function keepPlaying() { if (pipWanted && inPip() && pipVid.paused) pipVid.play().catch(() => {}); }
+pipVid.addEventListener('pause', () => setTimeout(keepPlaying, 50));
+document.addEventListener('visibilitychange', () => { if (document.hidden) { keepPlaying(); setTimeout(keepPlaying, 500); } else pipFollow(); });
+setInterval(keepPlaying, 1000);
+function pipFollow() {
+  if (!pipWanted || !S || document.hidden || Date.now() - pipSince < 3000) return;
+  const waiting = !!S.pairing || (S.question && S.question.kind === 'pairing');
+  if (!waiting) stopPip();
+}
+const offerPip = () => !inPip() && (!pipWanted || pipSeen || Date.now() - pipSince > 4000);
+
+// ------------------------------------------------------------ главный экран
+
+const HINTS = {
+  download: 'Качаем по обычному интернету, LocalDevVPN пока не нужен.',
+  network: 'Откройте LocalDevVPN и нажмите Connect. Нужен Wi-Fi.',
+  pair: 'Один раз: код из окошка вводится в Настройках.',
+  signin: 'Пароль уходит только в Apple и не сохраняется.',
+  install: 'Подписываем вашим Apple ID и ставим на iPhone.',
+  finish: '',
+};
+
+function daysLeft(expires) {
+  if (!expires || !S) return null;
+  return Math.max(0, Math.ceil((expires - S.now) / 86400));
+}
+
+function hero() {
+  const L = S && S.latest;
+  let sub;
+  if (!S) sub = 'Загрузка…';
+  else if (L) sub = 'Версия ' + L.version + ' · последний релиз';
+  else if (S.checking) sub = 'Ищем последний релиз…';
+  else if (S.kept) sub = 'Скачана версия ' + S.kept.version;
+  else sub = 'Не удалось узнать последний релиз';
+  return h('div', {class: 'hero'}, h('img', {src: 'assets/icon.png', alt: ''}), h('h1', null, 'Moonlight FH'), h('div', {class: 'sub'}, sub));
+}
+
+function signatureCard() {
+  const inst = S.installed;
+  if (!inst) return null;
+  const left = daysLeft(inst.expires);
+  const span = S.account.free === false ? 365 : 7;
+  const tone = left === null ? '' : left <= 1 ? 'bad' : left <= 2 ? 'warn' : 'good';
+  return h('div', {class: 'card'},
+    h('h2', null, 'Подпись'),
+    left === null ? h('div', null, 'Срок подписи неизвестен')
+                  : h('div', {class: 'days'}, h('b', null, left), h('span', null, dayWord(left) + ' до конца подписи')),
+    left !== null && bar(left * 100 / span, tone),
+    h('div', {class: 'status'}, 'Установлена версия ' + (inst.version || inst.tag || '?') +
+      (S.next === 'update' && S.latest ? ', вышла ' + S.latest.version : '')));
+}
+
+function mainButton() {
+  const n = S.next, L = S.latest;
+  const go = n === 'refresh' ? () => act('refresh') : () => act('install');
+  const label = n === 'install' ? 'Установить' : n === 'update' ? 'Обновить до ' + (L ? L.version : 'новой версии') :
+                (S.account.free === false ? 'Продлить подпись' : 'Продлить на 7 дней');
+  return [btn(label, go, '', busy()),
+          n === 'refresh' && btn('Переустановить последнюю версию', () => act('install'), 'link', busy())];
+}
+
+function checklist() {
+  const d = S.device;
+  const vpn = d.vpn === true ? 'on' : d.vpn === false ? 'off' : '';
+  const row = (n, title, hint, dot) => h('div', {class: 'row'}, h('div', {class: 'num'}, n),
+    h('div', {class: 'grow'}, h('div', null, title), hint && h('div', {class: 'hint'}, hint)), dot !== undefined && h('span', {class: 'dot ' + dot}));
+  return [h('div', {class: 'section-title'}, 'Перед началом'),
+    h('div', {class: 'card'},
+      row(1, 'Режим разработчика', 'Настройки › Конфиденциальность и безопасность. Если пункта нет, он появится во время сопряжения.',
+          d.devmode === true ? 'on' : undefined),
+      row(2, 'LocalDevVPN', 'Бесплатно в App Store. Включать не нужно, установщик сам попросит.', vpn),
+      row(3, 'Wi-Fi', 'iPhone должен быть в Wi-Fi.'),
+      row(4, 'Apple ID', 'Подойдёт обычный бесплатный. С ним приложение работает 7 дней.', S.account.email ? 'on' : undefined))];
+}
+
+function runCard() {
+  const r = S.run;
+  const shown = r.steps.filter(s => !(r.kind === 'refresh' && s.key === 'download'));
+  return h('div', {class: 'card'},
+    h('h2', null, r.kind === 'refresh' ? 'Продление' : 'Установка'),
+    shown.map((s, i) => {
+      const on = s.state === 'active' || s.state === 'waiting';
+      const mark = s.state === 'done' ? '✓' : s.state === 'failed' ? '!' : on ? h('div', {class: 'spin'}) : i + 1;
+      return h('div', {class: 'row'}, h('div', {class: 'num ' + s.state}, mark),
+        h('div', {class: 'grow'}, h('div', {style: s.state === 'pending' ? 'color:var(--soft)' : ''}, s.title),
+          on && r.status && h('div', {class: 'status'}, r.status),
+          on && r.progress !== null && r.progress !== undefined && bar(r.progress),
+          on && HINTS[s.key] && h('div', {class: 'hint'}, HINTS[s.key])));
+    }));
+}
+
+function errorCard() {
+  const r = S.run, g = r.guide;
+  return h('div', {class: 'card'},
+    h('h2', null, g ? g.title : 'Не получилось'),
+    h('div', {class: 'error'}, r.error),
+    g && steps(g.steps),
+    g && g.action && btn(g.action[0], () => act(g.action[1]), 'plain'));
+}
+
+function doneScreen() {
+  const d = S.run.done;
+  const left = daysLeft(d.expires);
+  return [
+    h('div', {class: 'card center'},
+      h('div', {class: 'done-mark'}, '✓'),
+      h('div', {style: 'font-size:22px;font-weight:700'}, d.title),
+      left !== null && h('div', {class: 'status'}, 'Подпись действует ещё ' + left + ' ' + dayWord(left))),
+    d.trust && h('div', {class: 'card'}, h('h2', null, 'Последний шаг'),
+      steps(['Откройте Настройки › Основные › VPN и управление устройством.',
+             'Нажмите на свой Apple ID в разделе «Приложение разработчика» и выберите «Доверять».',
+             'Откройте Moonlight FH.'])),
+    h('div', {class: 'card'}, h('h2', null, 'Не забудьте'),
+      steps(['Выключите LocalDevVPN: с ним Moonlight FH покажет предупреждение о VPN.',
+             d.free === false ? 'Подпись продержится год.' :
+               'Через 7 дней подпись закончится. Откройте a-Shell, наберите ' + CMD() + ' и нажмите «Продлить», или сразу ' + CMD() + ' refresh.']),
+      h('div', {class: 'status', style: 'margin-top:8px'}, 'Команды в ' + APP() + ': '),
+      h('div', {style: 'margin-top:6px'}, h('code', null, CMD()), ' открыть установщик'),
+      h('div', {style: 'margin-top:6px'}, h('code', null, CMD() + ' refresh'), ' продлить подпись')),
+    btn('Готово', () => { ui.hideDone = true; act('dismiss'); })];
+}
+
+let mainSig = '';
+function render() {
+  const el = document.getElementById('app');
+  // Пересобираем экран, только если что-то поменялось: иначе нажатие может попасть в уже удалённую кнопку.
+  const sig = JSON.stringify([S && Object.assign({}, S, {now: Math.floor(S.now / 3600), question: null, pairing: null}), lost >= 3, !S && lost, quit, ui.hideDone]);
+  if (sig === mainSig) return drawSheet();
+  mainSig = sig;
+  el.textContent = '';
+  if (quit) {
+    add(el, [hero(), h('div', {class: 'card center'}, 'Установщик закрыт. Наберите ', h('code', null, CMD()), ' в ' + APP() + ', чтобы открыть снова.')]);
+    return drawSheet();
+  }
+  if (!S) { add(el, [hero(), h('div', {class: 'card center'}, lost ? 'Установщик не отвечает. Наберите fh в a-Shell.' : 'Загрузка…')]); return drawSheet(); }
+  const r = S.run;
+  const parts = [h('div', {class: 'top'}, h('button', {class: 'icon-btn', 'aria-label': 'Настройки', onclick: () => { ui.settings = true; render(); }}, '⋯')), hero()];
+  if (lost >= 3) parts.push(h('div', {class: 'card center'}, h('div', {class: 'spin dark', style: 'margin:0 auto 8px'}), 'Переподключаемся…'));
+  if (r.done && !r.running && !ui.hideDone) {
+    parts.push(doneScreen());
+  } else if (r.running) {
+    parts.push(runCard(), btn('Отмена', () => { stopPip(); act('cancel'); }, 'plain'));
+  } else {
+    parts.push(signatureCard());
+    if (r.error && !isCancel(r.error)) parts.push(errorCard());
+    if (!S.latest && S.latest_error && !S.kept && !S.checking) parts.push(h('div', {class: 'card'}, h('div', {class: 'error'}, S.latest_error),
+      btn('Проверить ещё раз', () => act('release'), 'plain')));
+    parts.push(mainButton());
+    if (!S.installed || !S.device.paired) parts.push(checklist());
+  }
+  parts.push(h('div', {class: 'foot'}, 'Установщик ' + S.version + '. На основе siboot и SideInstaller by FrizzleM и BariStore.', h('br'),
+    'Бесплатно, с открытым кодом: github.com/simulaxx/moonlight-fh-install'));
+  add(el, parts);
+  drawSheet();
+}
+
+// ------------------------------------------------------------ нижний лист
+
+let sheetKey = '';
+function drawSheet() {
+  const sheet = document.getElementById('sheet'), shade = document.getElementById('shade');
+  let key = '', build = null;
+  if (S && S.question) { key = 'q' + S.question.id; build = () => questionSheet(S.question); }
+  else if (S && S.pairing) { key = 'p' + JSON.stringify([S.pairing, S.run.status, inPip(), offerPip()]); build = pairingSheet; }
+  else if (ui.settings) { key = 's' + JSON.stringify([S && S.account, S && S.device.paired, ui.log !== null, S && S.task]); build = settingsSheet; }
+  if (key !== sheetKey) {
+    sheetKey = key;
+    // Тот же вопрос не перерисовываем, чтобы не стереть набранное.
+    if (build) { sheet.textContent = ''; add(sheet, [build()]); }
+  }
+  sheet.classList.toggle('show', !!build);
+  shade.classList.toggle('show', !!build);
+}
+
+function questionSheet(q) {
+  const cancel = () => answer(q.id, null);
+  if (q.kind === 'signin') {
+    const email = h('input', {class: 'field', type: 'email', placeholder: 'Apple ID (почта)', autocomplete: 'username', inputmode: 'email', autocapitalize: 'off'});
+    email.value = q.email || '';
+    const pass = h('input', {class: 'field', type: 'password', placeholder: 'Пароль', autocomplete: 'current-password', enterkeyhint: 'go'});
+    const send = () => {
+      const e = email.value.trim(), p = pass.value;
+      if (!e || !p) return toast('Введите Apple ID и пароль.');
+      pass.value = '';
+      answer(q.id, {email: e, password: p});
+    };
+    pass.addEventListener('keydown', e => { if (e.key === 'Enter') send(); });
+    return [h('h3', null, q.title), h('p', null, q.message), email, pass, btn('Войти', send), btn('Отмена', cancel, 'link')];
+  }
+  if (q.kind === 'code') {
+    const input = h('input', {class: 'field otp', type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 6, placeholder: '••••••'});
+    let sent = false;
+    input.addEventListener('input', () => {
+      input.value = input.value.replace(/\D/g, '').slice(0, 6);
+      if (input.value.length === 6 && !sent) { sent = true; input.blur(); answer(q.id, input.value); }
+    });
+    const ways = q.options.map(o => { const [value, label] = o.split('\t'); return btn(label || value, () => answer(q.id, value), 'plain'); });
+    return [h('h3', null, q.title), h('p', null, q.message), input, ways.length && h('p', null, 'Код не пришёл?'), ways, btn('Отмена', cancel, 'link')];
+  }
+  if (q.kind === 'choice') {
+    return [h('h3', null, q.title), q.message && h('p', null, q.message),
+            q.options.map(o => btn(o, () => answer(q.id, o), o.startsWith('Отозвать') ? 'danger' : 'plain')), btn('Отмена', cancel, 'link')];
+  }
+  if (q.kind === 'pairing' || q.kind === 'guide') {
+    // Картинка в картинке запускается только из нажатия.
+    const go = () => { if (q.kind === 'pairing') startPip(); answer(q.id, true); };
+    return [h('h3', null, q.title), q.message && h('p', null, q.message), steps(q.steps), notes(q.notes),
+            h('div', {style: 'height:14px'}), btn(q.button || 'Продолжить', go), btn('Отмена', cancel, 'link')];
+  }
+  return [h('h3', null, q.title), q.message && h('p', null, q.message), btn(q.button || 'OK', () => answer(q.id, true)), btn('Отмена', cancel, 'link')];
+}
+
+function pairingSheet() {
+  const code = S.pairing.code, stopped = S.pairing.stopped;
+  const status = S.run.running ? S.run.status : S.task && S.task.status;
+  const away = stopped < 90 ? stopped + ' с' : Math.round(stopped / 60) + ' мин';
+  return [h('h3', null, code ? 'Введите код в Настройках' : 'Ждём Настройки'),
+    code ? [h('div', {class: 'bigcode'}, code.slice(0, 3) + ' ' + code.slice(3)), h('p', null, 'Этот же код виден в маленьком окне поверх экрана.')]
+         : [steps(['Откройте Настройки › Конфиденциальность и безопасность › Режим разработчика.',
+                   'Прокрутите вниз и нажмите на пункт с Moonlight FH.',
+                   'Введите код-пароль iPhone, потом код из маленького окна.']),
+            h('div', {class: 'status', style: 'display:flex;gap:8px;align-items:center;margin:10px 0'}, h('div', {class: 'spin dark'}), status || 'Ждём'),
+            stopped ? h('p', {class: 'error'}, 'iOS остановила ' + APP() + ' на ' + away + ', пока вас не было, и Настройки не нашли iPhone. Не закрывайте маленькое окно и откройте Режим разработчика ещё раз.')
+                    : null,
+            notes(['Пункта с Moonlight FH нет? Выйдите из «Режима разработчика» и зайдите снова.',
+                   'Wi-Fi должен быть включён, а ' + APP() + ' разрешена локальная сеть.'])],
+    offerPip() && btn('Показать окно с кодом', startPip, 'plain'),
+    btn('Отмена', () => { stopPip(); act(S.run.running ? 'cancel' : 'cancel_task'); }, 'link')];
+}
+
+async function loadLog() {
+  try { const r = await fetch('api/log', {cache: 'no-store'}); ui.log = await r.text(); } catch (e) { ui.log = 'Журнал не читается.'; }
+  sheetKey = ''; render();
+}
+
+function settingsSheet() {
+  const close = () => { ui.settings = false; ui.log = null; render(); };
+  const t = S.task;
+  return [h('h3', null, 'Настройки'),
+    h('div', {class: 'card', style: 'background:var(--fill)'},
+      h('div', {class: 'row'}, h('div', {class: 'grow'}, h('div', null, 'Apple ID'), h('div', {class: 'hint'}, S.account.email || 'Не выполнен вход'))),
+      h('div', {class: 'row'}, h('div', {class: 'grow'}, h('div', null, 'iPhone'), h('div', {class: 'hint'}, S.device.paired ? 'Сопряжён' + (S.device.name ? ': ' + S.device.name : '') : 'Не сопряжён')))),
+    t && t.running && h('div', {class: 'status', style: 'margin-bottom:10px'}, t.title + '…'),
+    S.account.email && btn('Выйти из Apple ID', () => act('sign_out'), 'plain', busy()),
+    S.device.paired && btn('Забыть сопряжение', () => act('forget_pairing'), 'plain', busy()),
+    S.device.paired && btn('Показать режим разработчика в Настройках', () => act('devmode_show'), 'plain', busy()),
+    btn('Обновить установщик', () => act('update'), 'plain', busy()),
+    btn(ui.log === null ? 'Показать журнал' : 'Обновить журнал', loadLog, 'plain'),
+    ui.log !== null && h('pre', {class: 'log'}, ui.log || 'Журнал пуст.'),
+    btn('Закрыть установщик', () => { quit = true; act('quit'); close(); }, 'danger'),
+    btn('Готово', close, 'link')];
+}
+
+document.getElementById('shade').addEventListener('click', () => { if (ui.settings && !(S && (S.question || S.pairing))) { ui.settings = false; ui.log = null; render(); } });
+
+render();
+poll();
+act('check', null, true);
+setInterval(() => { if (S && !document.hidden && !busy()) act('check', null, true); }, 30000);
+})();
+</script>
+</body>
+</html>
